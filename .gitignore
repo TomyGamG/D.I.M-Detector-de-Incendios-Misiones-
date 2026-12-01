@@ -1,0 +1,30 @@
+# Secretos
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+
+# Airflow
+airflow/
+logs/
+
+# Datos locales
+data/raw/
+data/processed/
+data/curated/
+data/metadata/pipeline_runs/
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Pruebas automatizadas
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Archivos de respaldo
+*.bak
