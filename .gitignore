@@ -5,6 +5,7 @@
 
 # Python
 .venv/
+.venv-dashboard/
 __pycache__/
 *.py[cod]
 
@@ -28,3 +29,9 @@ htmlcov/
 
 # Archivos de respaldo
 *.bak
+
+# Dataset histórico descargado
+data/historical/raw/
+
+# Resultados analíticos generados
+data/gold/

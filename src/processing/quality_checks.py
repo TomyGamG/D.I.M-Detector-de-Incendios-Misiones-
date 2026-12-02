@@ -96,14 +96,34 @@ def check_quality(input_file: Path | None = None) -> dict:
             f"Faltan columnas obligatorias: {sorted(missing)}"
         )
 
+    if df.height == 0:
+        warn(
+            "Sin detecciones",
+            "El archivo está vacío, pero contiene las columnas obligatorias.",
+        )
+
+        print("\n" + "=" * 45)
+        print("RESUMEN DE CALIDAD")
+        print("=" * 45)
+        print("Registros analizados: 0")
+        print(f"Errores: {errors}")
+        print(f"Avisos: {warnings}")
+
+        print("\nResultado: APROBADO")
+
+        return {
+            "input_file": str(input_file),
+            "records_analyzed": 0,
+            "errors": errors,
+            "warnings": warnings,
+            "status": "approved",
+        }
+
     report(
         "Archivo no vacío",
-        df.height > 0,
+        True,
         f"{df.height} registros encontrados",
     )
-
-    if df.height == 0:
-        raise RuntimeError("El archivo no contiene detecciones.")
 
     # Normalizar coordenadas para validarlas.
     coordinates = df.select(

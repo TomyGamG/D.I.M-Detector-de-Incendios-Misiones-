@@ -1,5 +1,6 @@
 
 import sys
+import pendulum
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -11,6 +12,7 @@ from airflow.sdk import (
 from airflow.task.trigger_rule import TriggerRule
 
 
+
 # Incorporar la raíz del proyecto al path de Python.
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -18,7 +20,7 @@ sys.path.insert(0, str(PROJECT_ROOT))
 
 # Importar las funciones del proyecto.
 from src.ingestion.firms_client import download_latest
-from src.processing.filter_misiones import process_files
+from src.processing.filter_misiones import process_files_with_metrics
 from src.processing.quality_checks import check_quality
 from src.curation.build_detections import build_detections
 from src.curation.build_daily_summary import (
@@ -32,8 +34,12 @@ from src.observability.run_logger import (
     get_run_record_path,
     get_run_record,
 )
-
-
+from src.analytics.thermal_anomalies import (
+    build_thermal_anomalies as build_thermal_anomalies_tables,
+)
+from src.analytics.sensor_temporal_analysis import (
+    build_sensor_temporal_analysis as build_sensor_temporal_analysis_tables,
+)
 def get_current_run_id() -> str:
     """Obtiene el identificador de la ejecución actual."""
 
@@ -67,8 +73,8 @@ def relative_project_path(path: Path) -> str:
 @dag(
     dag_id="incendios_misiones_etl",
     description="Pipeline ETL de detecciones satelitales de incendios en Misiones",
-    start_date=datetime(2026, 1, 1),
-    schedule=None,
+    start_date=pendulum.datetime(2026, 1, 1, tz="America/Argentina/Buenos_Aires",),
+    schedule="0 6 * * *",
     catchup=False,
     max_active_runs=1,
     default_args={
@@ -124,6 +130,7 @@ def incendios_misiones_etl():
             update_current_stage("ingestion", "failed")
             raise
 
+    
     @task
     def process_misiones(download_result: dict) -> str:
         """Filtra los CSV recibidos usando el límite provincial."""
@@ -136,11 +143,12 @@ def incendios_misiones_etl():
                 for file in download_result["files"]
             ]
 
-            output = process_files(paths)
+            output, processing_metrics = process_files_with_metrics(paths)
 
             metrics = {
                 "input_files": download_result["files"],
                 "output_file": relative_project_path(output),
+                **processing_metrics,
             }
 
             update_current_stage(
@@ -154,6 +162,7 @@ def incendios_misiones_etl():
         except Exception:
             update_current_stage("processing", "failed")
             raise
+
 
     @task
     def validate_quality(input_file: str) -> dict:
@@ -191,22 +200,52 @@ def incendios_misiones_etl():
         """Construye la tabla CURATED de detecciones."""
 
         update_current_stage("curation", "running")
-
         try:
             if quality_result["status"] != "approved":
                 raise RuntimeError(
                     "La validación de calidad no fue aprobada."
                 )
 
-            output = build_detections(
-                input_file=Path(input_file),
-                incremental=True,
-            )
+            if quality_result["records_analyzed"] == 0:
+                # No hay observaciones nuevas: conservar el histórico.
+                output = (
+                    PROJECT_ROOT
+                    / "data"
+                    / "curated"
+                    / "detecciones"
+                    / "detecciones.parquet"
+                )
 
-            metrics = {
-                "output_file": relative_project_path(output),
-                "incremental": True,
-            }
+                if not output.exists():
+                    raise FileNotFoundError(
+                        "No hay detecciones nuevas y tampoco existe "
+                        "el CURATED histórico."
+                    )
+
+                print(
+                    "Sin detecciones nuevas. "
+                    "Se conserva el CURATED histórico."
+                )
+
+                metrics = {
+                    "output_file": relative_project_path(output),
+                    "incremental": True,
+                    "records_added": 0,
+                    "no_new_detections": True,
+                }
+
+            else:
+                output = build_detections(
+                    input_file=Path(input_file),
+                    incremental=True,
+                )
+
+                metrics = {
+                    "output_file": relative_project_path(output),
+                    "incremental": True,
+                    "input_records": quality_result["records_analyzed"],
+                    "no_new_detections": False,
+                }
 
             update_current_stage(
                 "curation",
@@ -247,6 +286,77 @@ def incendios_misiones_etl():
             update_current_stage("daily_summary", "failed")
             raise
 
+    @task
+    def build_thermal_anomalies(input_file: str) -> dict:
+        """Genera las anomalías térmicas a nivel de detección y diario."""
+
+        update_current_stage("thermal_anomalies", "running")
+
+        try:
+            detection_output, daily_output = build_thermal_anomalies_tables(
+                input_file=Path(input_file)
+            )
+
+            metrics = {
+                "detection_output_file": relative_project_path(
+                    detection_output
+                ),
+                "daily_output_file": relative_project_path(
+                    daily_output
+                ),
+            }
+
+            update_current_stage(
+                "thermal_anomalies",
+                "success",
+                metrics,
+            )
+
+            return metrics
+
+        except Exception:
+            update_current_stage("thermal_anomalies", "failed")
+            raise
+
+
+    @task
+    def build_sensor_temporal_analysis(input_file: str) -> dict:
+        """Genera las métricas temporales y comparativas por sensor."""
+
+        update_current_stage("sensor_analysis", "running")
+
+        try:
+            (
+                sensor_summary,
+                daily_sensor_metrics,
+                platform_summary,
+            ) = build_sensor_temporal_analysis_tables(
+                input_file=Path(input_file)
+            )
+
+            metrics = {
+                "sensor_summary_file": relative_project_path(
+                    sensor_summary
+                ),
+                "daily_sensor_metrics_file": relative_project_path(
+                    daily_sensor_metrics
+                ),
+                "platform_summary_file": relative_project_path(
+                    platform_summary
+                ),
+            }
+
+            update_current_stage(
+                "sensor_analysis",
+                "success",
+                metrics,
+            )
+
+            return metrics
+
+        except Exception:
+            update_current_stage("sensor_analysis", "failed")
+            raise
     @task(trigger_rule=TriggerRule.ALL_DONE)
     def finalize_pipeline() -> None:
         """Finaliza el registro verificando los estados reales de Airflow."""
@@ -285,6 +395,8 @@ def incendios_misiones_etl():
             "validate_quality": "quality",
             "build_curated_detections": "curation",
             "build_daily_summary": "daily_summary",
+            "build_thermal_anomalies": "thermal_anomalies",
+            "build_sensor_temporal_analysis": "sensor_analysis",
         }
 
         ordered_task_ids = [
@@ -294,6 +406,8 @@ def incendios_misiones_etl():
             "validate_quality",
             "build_curated_detections",
             "build_daily_summary",
+            "build_thermal_anomalies",
+            "build_sensor_temporal_analysis",
         ]
 
         # Ninguna tarea esperada puede faltar o quedar sin éxito.
@@ -379,7 +493,8 @@ def incendios_misiones_etl():
     )
 
     summary_file = build_daily_summary(curated_file)
-
+    anomaly_files = build_thermal_anomalies(curated_file)
+    sensor_analysis_files = build_sensor_temporal_analysis(curated_file)
     finalized = finalize_pipeline()
 
     # La tarea final espera a todas las etapas, incluso si alguna falla.
@@ -387,7 +502,8 @@ def incendios_misiones_etl():
     processed_file >> quality_result
     quality_result >> curated_file
     curated_file >> summary_file
-
+    curated_file >> anomaly_files
+    curated_file >> sensor_analysis_files
     [
         initialized,
         raw_files,
@@ -395,6 +511,8 @@ def incendios_misiones_etl():
         quality_result,
         curated_file,
         summary_file,
+        anomaly_files,
+        sensor_analysis_files,
     ] >> finalized
 
 

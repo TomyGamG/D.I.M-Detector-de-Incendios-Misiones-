@@ -21,6 +21,8 @@ STAGES = (
     "quality",
     "curation",
     "daily_summary",
+    "thermal_anomalies",
+    "sensor_analysis",
 )
 
 

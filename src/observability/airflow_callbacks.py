@@ -13,6 +13,8 @@ TASK_STAGE_MAP = {
     "validate_quality": "quality",
     "build_curated_detections": "curation",
     "build_daily_summary": "daily_summary",
+    "build_thermal_anomalies": "thermal_anomalies",
+    "build_sensor_temporal_analysis": "sensor_analysis",
 }
 
 

@@ -83,6 +83,49 @@ def test_generate_detection_id_rejects_invalid_coordinates():
         build_detections.generate_detection_id(detection)
 
 
+def test_build_detections_normalizes_numeric_columns(tmp_path):
+    detection = make_detection(
+        frp="12.5",
+        brightness="320.1",
+        bright_t31="290.2",
+        bright_ti4="310.3",
+        bright_ti5="300.4",
+        scan="0.4",
+        track="0.5",
+    )
+
+    input_file = create_parquet(
+        tmp_path,
+        "input.parquet",
+        [detection],
+    )
+
+    output_file = tmp_path / "curated" / "detecciones.parquet"
+
+    build_detections.build_detections(
+        input_file,
+        output_file,
+        incremental=False,
+    )
+
+    result = pl.read_parquet(output_file)
+
+    numeric_columns = [
+        "frp",
+        "brightness",
+        "bright_t31",
+        "bright_ti4",
+        "bright_ti5",
+        "scan",
+        "track",
+    ]
+
+    for column in numeric_columns:
+        assert result.schema[column] == pl.Float64
+
+    assert result["frp"][0] == 12.5
+
+
 def test_build_detections_creates_curated_file(tmp_path):
     input_file = create_parquet(
         tmp_path,

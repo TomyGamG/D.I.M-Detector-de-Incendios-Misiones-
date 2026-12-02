@@ -42,6 +42,7 @@ def make_context(
         ("validate_quality", "quality"),
         ("build_curated_detections", "curation"),
         ("build_daily_summary", "daily_summary"),
+        ("build_thermal_anomalies", "thermal_anomalies"),
     ],
 )
 def test_callback_maps_task_to_stage(

@@ -299,3 +299,33 @@ def test_process_files_accepts_all_sources_empty(
     assert "latitude" in result.columns
     assert "longitude" in result.columns
     assert "source" in result.columns
+
+@pytest.mark.parametrize(
+    ("product", "expected_source"),
+    [
+        ("modis_sp", "MODIS_NRT"),
+        ("modis_nrt", "MODIS_NRT"),
+        ("viirs_noaa20_sp", "VIIRS_NOAA20_NRT"),
+        ("viirs_noaa20_nrt", "VIIRS_NOAA20_NRT"),
+        ("viirs_noaa21_sp", "VIIRS_NOAA21_NRT"),
+        ("viirs_noaa21_nrt", "VIIRS_NOAA21_NRT"),
+    ],
+)
+def test_process_files_normalizes_products(
+    tmp_path,
+    setup_processing,
+    product,
+    expected_source,
+):
+    source_file = create_csv(
+        tmp_path,
+        f"firms_{product}_test.csv",
+        [make_detection(5.0, 5.0)],
+    )
+
+    output_file = filter_misiones.process_files([source_file])
+    result = pl.read_parquet(output_file)
+
+    assert result.height == 1
+    assert result["source"].to_list() == [expected_source]
+    assert result["source_file"].to_list() == [source_file.name]

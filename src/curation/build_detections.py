@@ -89,6 +89,31 @@ def validate_historical_ids(df: pl.DataFrame) -> None:
         )
 
 
+def normalize_curated_types(df: pl.DataFrame) -> pl.DataFrame:
+    """Normaliza las columnas numéricas de la tabla CURATED."""
+
+    numeric_columns = [
+        "frp",
+        "brightness",
+        "bright_t31",
+        "bright_ti4",
+        "bright_ti5",
+        "scan",
+        "track",
+    ]
+
+    expressions = [
+        pl.col(column).cast(pl.Float64, strict=True)
+        for column in numeric_columns
+        if column in df.columns
+    ]
+
+    if expressions:
+        df = df.with_columns(expressions)
+
+    return df
+
+
 def build_detections(
     input_file: Path | None = None,
     output_file: Path | None = None,
@@ -201,7 +226,7 @@ def build_detections(
         if column in df.columns
     ]
 
-    df = df.select(available_columns)
+    df = normalize_curated_types(df)
 
     # Consolidar con el histórico existente.
     if incremental and output_file.exists():
@@ -210,6 +235,8 @@ def build_detections(
         historical = pl.read_parquet(output_file)
 
         validate_historical_ids(historical)
+
+        historical = normalize_curated_types(historical)
 
         previous_count = historical.height
 
